@@ -24,6 +24,7 @@ class GreeterBot(commands.Bot):
         self.db = None
         self.db2 = None
         self.db3 = None
+        self.db4 = None
         self.scheduler = None
 
     async def setup_hook(self):
@@ -33,6 +34,7 @@ class GreeterBot(commands.Bot):
         await self._connect_database(self.db, "db1", "Database connected.")
         await self._connect_database(self.db2, "db2", "Daily schedule database connected.")
         await self._connect_database(self.db3, "db3", "Group repeated-message database connected.")
+        await self._connect_database(self.db4, "db4", "Universal user data database connected.")
 
         for cog in (StatusCog, OneTimeMessagesCog, DailyMessagesCog, GroupMessagesCog, PrivacyCog, AICog):
             await self.add_cog(cog(self))

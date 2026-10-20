@@ -38,6 +38,8 @@ Currently in development, but is now available!
 
 **Supabase** - SQL Database Hosting \[AWS]
 
+**Openrouter** - AI API hosting
+
 
 
 ## Rights \& Notices
