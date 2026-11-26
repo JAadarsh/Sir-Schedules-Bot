@@ -2,10 +2,13 @@
 Aadarsh Joshi 2026
 """
 
-from dotenv import load_dotenv
-import os
 import json
+import os
+import time
+from dataclasses import dataclass
+
 import requests
+from dotenv import load_dotenv
 
 load_dotenv()
 OR_TOKEN = os.getenv('OR_KEY')
@@ -19,8 +22,36 @@ AVAILABLE_MODELS = (
 )
 
 
-def response(prompt: str, reasoning: bool = True, model: str = MODEL_NAME) -> str:
-    """Send a prompt to OpenRouter and return the assistant response as a string."""
+@dataclass(frozen=True)
+class APIResponse:
+    content: str
+    latency_ms: int
+    token_use: int | None
+
+
+class OpenRouterAPIError(RuntimeError):
+    def __init__(self, message: str, latency_ms: int, token_use: int | None = None):
+        super().__init__(message)
+        self.latency_ms = latency_ms
+        self.token_use = token_use
+
+
+def _token_use(response_data: dict) -> int | None:
+    usage = response_data.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    total_tokens = usage.get("total_tokens")
+    if type(total_tokens) is not int or not 0 <= total_tokens <= 2**63 - 1:
+        return None
+    return total_tokens
+
+
+def response_with_metrics(
+    prompt: str,
+    reasoning: bool = True,
+    model: str = MODEL_NAME,
+) -> APIResponse:
+    """Send a non-streaming request and return its response and measured usage."""
     if not OR_TOKEN:
         raise ValueError('OPENROUTER environment variable is not set.')
     if model not in AVAILABLE_MODELS:
@@ -36,6 +67,8 @@ def response(prompt: str, reasoning: bool = True, model: str = MODEL_NAME) -> st
     if reasoning:
         payload['reasoning'] = {'enabled': True}
 
+    started_ns = time.perf_counter_ns()
+    token_use = None
     try:
         http_response = requests.post(
             url=OPENROUTER_URL,
@@ -46,19 +79,40 @@ def response(prompt: str, reasoning: bool = True, model: str = MODEL_NAME) -> st
             data=json.dumps(payload),
         )
         http_response.raise_for_status()
+        response_data = http_response.json()
+        token_use = _token_use(response_data) if isinstance(response_data, dict) else None
+        assistant_message = response_data['choices'][0]['message']
+        content = assistant_message.get('content') or ''
     except requests.exceptions.HTTPError as e:
         detail = e.response.text if e.response is not None else str(e)
-        raise RuntimeError(f'OpenRouter API request failed: {detail}') from e
-    except requests.exceptions.RequestException as e:
-        raise RuntimeError(f'OpenRouter API request failed: {str(e)}') from e
-    
-    try:
-        response_data = http_response.json()
+        raise OpenRouterAPIError(
+            f'OpenRouter API request failed: {detail}',
+            (time.perf_counter_ns() - started_ns) // 1_000_000,
+            token_use,
+        ) from e
     except json.JSONDecodeError as e:
-        raise RuntimeError(f'Failed to parse OpenRouter response: {str(e)}')
-    
-    try:
-        assistant_message = response_data['choices'][0]['message']
-        return assistant_message.get('content', '')
-    except (KeyError, IndexError) as e:
-        raise RuntimeError(f'Unexpected OpenRouter response structure: {str(e)}')
+        raise OpenRouterAPIError(
+            f'Failed to parse OpenRouter response: {str(e)}',
+            (time.perf_counter_ns() - started_ns) // 1_000_000,
+            token_use,
+        ) from e
+    except requests.exceptions.RequestException as e:
+        raise OpenRouterAPIError(
+            f'OpenRouter API request failed: {str(e)}',
+            (time.perf_counter_ns() - started_ns) // 1_000_000,
+            token_use,
+        ) from e
+    except (KeyError, IndexError, TypeError) as e:
+        raise OpenRouterAPIError(
+            f'Unexpected OpenRouter response structure: {str(e)}',
+            (time.perf_counter_ns() - started_ns) // 1_000_000,
+            token_use,
+        ) from e
+
+    latency_ms = (time.perf_counter_ns() - started_ns) // 1_000_000
+    return APIResponse(content, latency_ms, token_use)
+
+
+def response(prompt: str, reasoning: bool = True, model: str = MODEL_NAME) -> str:
+    """Send a prompt to OpenRouter and return the assistant response as a string."""
+    return response_with_metrics(prompt, reasoning, model).content

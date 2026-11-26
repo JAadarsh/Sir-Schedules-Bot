@@ -72,7 +72,7 @@ Startup fails early with a `RuntimeError` if any required value is missing.
 
 `bot/app.py` contains `GreeterBot`, the custom `commands.Bot` subclass. Its `setup_hook()` performs one-time asynchronous initialization:
 
-1. Create the `Database`, `Database2`, and `Database3` Supabase access objects.
+1. Create the `Database`, `Database2`, `Database3`, and `Database5` Supabase access objects.
 2. Attempt to connect all database clients.
 3. Register all command cogs.
 4. Synchronize slash commands with Discord.
@@ -91,6 +91,7 @@ flowchart TD
     App --> Scheduler[bot/tasks/scheduler.py]
     App --> DB1[Database / SupabaseDB1.py]
     App --> DB2[Database2 / SupabaseDB2.py]
+    App --> DB5[Database5 / SupabaseDB5.py]
     Cogs --> Services[bot/services]
     Cogs --> DB1
     Cogs --> DB2
@@ -102,6 +103,7 @@ flowchart TD
     DB2 --> Supabase2[(Supabase DB2_Repeated_Messages)]
     AICog[AICog] --> OpenRouter[OpenRouterRequests.py]
     OpenRouter --> AI[OpenRouter API]
+    AICog --> DB5
 ```
 
 ## Command Layer
@@ -221,6 +223,18 @@ The persistence classes remain under `backend/supabase/` and communicate with Su
 - `SupabaseDB1.Database` manages `DB1_Message_Once`, including one-time messages, recipients, timestamps, and sent-message cleanup.
 - `SupabaseDB2.Database2` manages `DB2_Repeated_Messages`, including recurring messages, recipients, timestamps, and the `int8` `index` primary key that allows multiple messages per user and guild.
 - `SupabaseDB3.Database3` manages role-based repeated messages, including its day bitmask, send count, timestamps, and role recipients.
+- `SupabaseDB5.Database5` inserts one OpenRouter request measurement per guild into `DB5_API_Latency`. `latency` is an integer number of milliseconds; `created_at` is UTC; nullable `token_use` stores OpenRouter's `usage.total_tokens` when returned.
+
+Create the DB5 table in Supabase with `guild_id` non-unique so every API call can have its own row:
+
+```sql
+CREATE TABLE "DB5_API_Latency" (
+    guild_id int8 NOT NULL,
+    latency int8 NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    token_use int8
+);
+```
 
 The database classes are responsible for persistence and timestamp filtering. They do not register Discord commands or send messages.
 
