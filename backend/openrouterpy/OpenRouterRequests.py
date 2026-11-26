@@ -8,18 +8,26 @@ import json
 import requests
 
 load_dotenv()
-OR_TOKEN = os.getenv('OPENROUTER')
+OR_TOKEN = os.getenv('OR_KEY')
 OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
 MODEL_NAME = 'liquid/lfm-2.5-1.2b-instruct:free' # MODEL_NAME = 'liquid/lfm-2.5-2.6b:free' test this later
+AVAILABLE_MODELS = (
+    MODEL_NAME,
+    'liquid/lfm-3-1.7b:free',
+    'recursive/flint-v1.0:free',
+    'baidu/ernie-5.5-flash-preview:free',
+)
 
 
-def response(prompt: str, reasoning: bool = True) -> str:
+def response(prompt: str, reasoning: bool = True, model: str = MODEL_NAME) -> str:
     """Send a prompt to OpenRouter and return the assistant response as a string."""
     if not OR_TOKEN:
         raise ValueError('OPENROUTER environment variable is not set.')
+    if model not in AVAILABLE_MODELS:
+        raise ValueError(f'Unsupported OpenRouter model: {model}')
 
     payload = {
-        'model': MODEL_NAME,
+        'model': model,
         'messages': [
             {'role': 'user', 'content': f"Respond to this prompt very briefly in under 100 words with no special characters: {prompt}"}
         ],
