@@ -42,17 +42,25 @@ Currently in development, but is now available!
 
 
 
-## Rights \& Notices
+## Rights
 
 
+
+Copyright \& IP of Aadarsh Joshi 2026.
 
 Feel free to use this project while citing credit. Reach out to ask about for-profit usage in any capacity.
 
 
 
+## Privacy Notice
 
 
-Copyright \& IP of Aadarsh Joshi 2026.
+
+Any \& all data linked to an account may be deleted at the request of the user. Developer performance and any data related to AI calls may be recorded and kept at the request of the relevant parties. 
+
+
+
+**Data sent to AI calls may be used for training data, per OpenRouter.**
 
 
 
@@ -60,7 +68,11 @@ Copyright \& IP of Aadarsh Joshi 2026.
 
 
 
-**v0.3.1: QOL overhaul, support for multiple messages, file architecture overhaul, additional backend updates, \& more.**
+**v0.3.2: Features, data tracking, analysis, \& more.** 
+
+
+
+v0.3.1: QOL overhaul, support for multiple messages, file architecture overhaul, additional backend updates, \& more.
 
 
 
@@ -101,3 +113,4 @@ v0.1.1: fixes to supabase connection. add recipient slash command now works; add
 
 
 v0.1.0: overhaul to the file organization. some functions may not work as intended.
+
