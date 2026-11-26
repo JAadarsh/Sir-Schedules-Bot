@@ -23,6 +23,7 @@ class OpenRouterRequestTests(unittest.TestCase):
         self.assertEqual(result.content, "hello")
         self.assertEqual(result.latency_ms, 25)
         self.assertEqual(result.token_use, 15)
+        self.assertEqual(result.created_at.tzinfo, OpenRouterRequests.datetime.timezone.utc)
 
     def test_response_with_metrics_omits_token_usage_when_not_returned(self):
         http_response = Mock()
@@ -52,6 +53,10 @@ class OpenRouterRequestTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.latency_ms, 8)
         self.assertIsNone(raised.exception.token_use)
+        self.assertEqual(
+            raised.exception.created_at.tzinfo,
+            OpenRouterRequests.datetime.timezone.utc,
+        )
 
 
 if __name__ == "__main__":

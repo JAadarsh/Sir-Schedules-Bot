@@ -8,9 +8,9 @@ from supabase import AsyncClient, acreate_client
 
 
 class Database5:
-    """Store API latency measurements in DB5_API_Latency."""
+    """Store API latency measurements in DB5_Metrics."""
 
-    TABLE_NAME = "DB5_API_Latency"
+    TABLE_NAME = "DB5_Metrics"
 
     def __init__(self, url: str, key: str):
         self.url = url
@@ -52,23 +52,19 @@ class Database5:
 
     async def record_call(
         self,
-        guild_id: int,
         latency: int,
         token_use: int | None = None,
         created_at: datetime.datetime | None = None,
     ):
         """Insert one API-call measurement; latency is recorded in milliseconds."""
-        self._validate_int8(guild_id, "guild_id")
         self._validate_int8(latency, "latency", non_negative=True)
         if token_use is not None:
             self._validate_int8(token_use, "token_use", non_negative=True)
 
         payload = {
-            "guild_id": guild_id,
             "latency": latency,
             "created_at": self._serialize_created_at(created_at),
+            "token_use": token_use,
         }
-        if token_use is not None:
-            payload["token_use"] = token_use
 
         await self.client.table(self.TABLE_NAME).insert(payload).execute()

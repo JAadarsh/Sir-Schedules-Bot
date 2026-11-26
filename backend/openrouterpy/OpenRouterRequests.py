@@ -2,6 +2,7 @@
 Aadarsh Joshi 2026
 """
 
+import datetime
 import json
 import os
 import time
@@ -25,13 +26,21 @@ AVAILABLE_MODELS = (
 @dataclass(frozen=True)
 class APIResponse:
     content: str
+    created_at: datetime.datetime
     latency_ms: int
     token_use: int | None
 
 
 class OpenRouterAPIError(RuntimeError):
-    def __init__(self, message: str, latency_ms: int, token_use: int | None = None):
+    def __init__(
+        self,
+        message: str,
+        created_at: datetime.datetime,
+        latency_ms: int,
+        token_use: int | None = None,
+    ):
         super().__init__(message)
+        self.created_at = created_at
         self.latency_ms = latency_ms
         self.token_use = token_use
 
@@ -67,6 +76,7 @@ def response_with_metrics(
     if reasoning:
         payload['reasoning'] = {'enabled': True}
 
+    created_at = datetime.datetime.now(datetime.timezone.utc)
     started_ns = time.perf_counter_ns()
     token_use = None
     try:
@@ -87,30 +97,34 @@ def response_with_metrics(
         detail = e.response.text if e.response is not None else str(e)
         raise OpenRouterAPIError(
             f'OpenRouter API request failed: {detail}',
+            created_at,
             (time.perf_counter_ns() - started_ns) // 1_000_000,
             token_use,
         ) from e
     except json.JSONDecodeError as e:
         raise OpenRouterAPIError(
             f'Failed to parse OpenRouter response: {str(e)}',
+            created_at,
             (time.perf_counter_ns() - started_ns) // 1_000_000,
             token_use,
         ) from e
     except requests.exceptions.RequestException as e:
         raise OpenRouterAPIError(
             f'OpenRouter API request failed: {str(e)}',
+            created_at,
             (time.perf_counter_ns() - started_ns) // 1_000_000,
             token_use,
         ) from e
     except (KeyError, IndexError, TypeError) as e:
         raise OpenRouterAPIError(
             f'Unexpected OpenRouter response structure: {str(e)}',
+            created_at,
             (time.perf_counter_ns() - started_ns) // 1_000_000,
             token_use,
         ) from e
 
     latency_ms = (time.perf_counter_ns() - started_ns) // 1_000_000
-    return APIResponse(content, latency_ms, token_use)
+    return APIResponse(content, created_at, latency_ms, token_use)
 
 
 def response(prompt: str, reasoning: bool = True, model: str = MODEL_NAME) -> str:
