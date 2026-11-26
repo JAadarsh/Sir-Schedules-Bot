@@ -10,7 +10,7 @@ import requests
 load_dotenv()
 OR_TOKEN = os.getenv('OR_KEY')
 OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions'
-MODEL_NAME = 'liquid/lfm-2.5-1.2b-instruct:free' # MODEL_NAME = 'liquid/lfm-2.5-2.6b:free' test this later
+MODEL_NAME = 'baidu/ernie-5.5-flash-preview:free'
 AVAILABLE_MODELS = (
     MODEL_NAME,
     'liquid/lfm-3-1.7b:free',
@@ -46,8 +46,11 @@ def response(prompt: str, reasoning: bool = True, model: str = MODEL_NAME) -> st
             data=json.dumps(payload),
         )
         http_response.raise_for_status()
+    except requests.exceptions.HTTPError as e:
+        detail = e.response.text if e.response is not None else str(e)
+        raise RuntimeError(f'OpenRouter API request failed: {detail}') from e
     except requests.exceptions.RequestException as e:
-        raise RuntimeError(f'OpenRouter API request failed: {str(e)}')
+        raise RuntimeError(f'OpenRouter API request failed: {str(e)}') from e
     
     try:
         response_data = http_response.json()
