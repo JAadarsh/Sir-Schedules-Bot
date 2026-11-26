@@ -111,6 +111,7 @@ class PollingCog(commands.Cog):
     @app_commands.describe(
         time="How long voting stays open, in minutes (1-10080)",
         ping_role="Role to notify about the poll",
+        message="The question or prompt",
         channel="Text channel for the poll (defaults to this channel)",
     )
     async def create_poll(
@@ -118,15 +119,24 @@ class PollingCog(commands.Cog):
         interaction: discord.Interaction,
         time: app_commands.Range[int, 1, 10080],
         ping_role: discord.Role,
+        message: str,
         channel: discord.TextChannel | None = None,
     ) -> None:
+        message = message.strip()
+        if not message:
+            await interaction.response.send_message(
+                "Poll message cannot be empty.",
+                ephemeral=True,
+            )
+            return
+
         guild = interaction.guild
         if guild is None:
             await interaction.response.send_message(
                 "This command can only be used in a server.",
                 ephemeral=True,
-            )
-            return
+            ) # no idea how this can even happen
+            return # test for EVERY edge case lol
 
         role = guild.get_role(ping_role.id)
         if role is None:
@@ -156,13 +166,21 @@ class PollingCog(commands.Cog):
         await interaction.response.defer(ephemeral=True)
         poll_view = PollView(uuid4().hex, time)
         duration_label = "minute" if time == 1 else "minutes"
+        poll_content = (
+            f"{role.mention} **{message}**\n"
+            f"Voting closes in {time} {duration_label}. "
+            "Select a button to vote; you can change your vote while the poll is open."
+        )
+        if len(poll_content) > 2000:
+            await interaction.followup.send(
+                "Poll message is too long. Please shorten it and try again.",
+                ephemeral=True,
+            )
+            return
+
         try:
             poll_message = await target_channel.send(
-                content=(
-                    f"{role.mention} **Yes or No?**\n"
-                    f"Voting closes in {time} {duration_label}. "
-                    "Select a button to vote; you can change your vote while the poll is open."
-                ),
+                content=poll_content,
                 view=poll_view,
                 allowed_mentions=discord.AllowedMentions(
                     everyone=False,
