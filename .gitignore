@@ -2,6 +2,7 @@
 .env
 logs.txt
 discord.log
+poll_yes_votes.txt
 misc_files/
 
 # .py files

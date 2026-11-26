@@ -8,6 +8,7 @@ from backend.supabase.SupabaseDB2 import Database2
 from backend.supabase.SupabaseDB3 import Database3
 from bot.cogs.ai import AICog
 from bot.cogs.messages import DailyMessagesCog, GroupMessagesCog, OneTimeMessagesCog
+from bot.cogs.polling import PollingCog
 from bot.cogs.privacy import PrivacyCog
 from bot.cogs.status import StatusCog
 from bot.config import Config
@@ -36,7 +37,7 @@ class GreeterBot(commands.Bot):
         await self._connect_database(self.db3, "db3", "Group repeated-message database connected.")
         await self._connect_database(self.db4, "db4", "Universal user data database connected.")
 
-        for cog in (StatusCog, OneTimeMessagesCog, DailyMessagesCog, GroupMessagesCog, PrivacyCog, AICog):
+        for cog in (StatusCog, OneTimeMessagesCog, DailyMessagesCog, GroupMessagesCog, PollingCog, PrivacyCog, AICog):
             await self.add_cog(cog(self))
 
         try:
