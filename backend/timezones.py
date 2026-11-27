@@ -109,6 +109,13 @@ COMMON_TIMEZONES = [
     "UTC"
 ]
 
+TIMEZONE_ALIASES = {
+    "pacific": "America/Los_Angeles",
+    "mountain": "America/Denver",
+    "central": "America/Chicago",
+    "eastern": "America/New_York",
+}
+
 
 def normalize_timezone_name(value: str) -> str:
     """Normalize a timezone string from user input to a canonical IANA name."""
@@ -116,6 +123,10 @@ def normalize_timezone_name(value: str) -> str:
         return value
 
     cleaned = value.strip()
+    alias = TIMEZONE_ALIASES.get(cleaned.casefold())
+    if alias:
+        return alias
+
     if cleaned in COMMON_TIMEZONES:
         return cleaned
 
@@ -129,6 +140,26 @@ def normalize_timezone_name(value: str) -> str:
             return candidate
 
     return cleaned
+
+
+def get_timezone_suggestions(current: str) -> list[tuple[str, str]]:
+    """Return user-facing timezone suggestions and values for Discord autocomplete."""
+    query = current.strip().casefold()
+    suggestions = [
+        (f"{alias.title()} ({timezone_name})", alias)
+        for alias, timezone_name in TIMEZONE_ALIASES.items()
+        if query in alias.casefold() or query in timezone_name.casefold()
+    ]
+    suggestions.extend(
+        (
+            timezone_name.replace("/", " / ").replace("_", " "),
+            timezone_name,
+        )
+        for timezone_name in COMMON_TIMEZONES
+        if query in timezone_name.replace("/", " / ").replace("_", " ").casefold()
+        or query in timezone_name.casefold()
+    )
+    return suggestions[:25]
 
 
 def get_local_scheduled_datetime(

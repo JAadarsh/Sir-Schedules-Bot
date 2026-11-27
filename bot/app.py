@@ -6,6 +6,7 @@ from discord.ext import commands
 from backend.supabase.SupabaseDB1 import Database
 from backend.supabase.SupabaseDB2 import Database2
 from backend.supabase.SupabaseDB3 import Database3
+from backend.supabase.SupabaseDB4 import Database4
 from backend.supabase.SupabaseDB5 import Database5
 from bot.cogs.ai import AICog
 from bot.cogs.messages import DailyMessagesCog, GroupMessagesCog, OneTimeMessagesCog
@@ -34,12 +35,13 @@ class GreeterBot(commands.Bot):
         self.db = Database(self.config.supabase_url, self.config.supabase_key)
         self.db2 = Database2(self.config.supabase_url, self.config.supabase_key)
         self.db3 = Database3(self.config.supabase_url, self.config.supabase_key)
+        self.db4 = Database4(self.config.supabase_url, self.config.supabase_key)
         self.db5 = Database5(self.config.supabase_url, self.config.supabase_key)
         await self._connect_database(self.db, "db1", "Database connected.")
         await self._connect_database(self.db2, "db2", "Daily schedule database connected.")
         await self._connect_database(self.db3, "db3", "Group repeated-message database connected.")
-        await self._connect_database(self.db5, "db5", "API latency database connected.")
         await self._connect_database(self.db4, "db4", "Universal user data database connected.")
+        await self._connect_database(self.db5, "db5", "API latency database connected.")
 
         for cog in (StatusCog, OneTimeMessagesCog, DailyMessagesCog, GroupMessagesCog, PollingCog, PrivacyCog, AICog):
             await self.add_cog(cog(self))

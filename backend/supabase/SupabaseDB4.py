@@ -6,6 +6,7 @@ Aadarsh Joshi 2026
 """
 
 import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from supabase import AsyncClient, acreate_client
 
@@ -42,6 +43,10 @@ class Database4:
 	def _validate_timezone(timezone: str):
 		if not isinstance(timezone, str):
 			raise TypeError("timezone must be a string")
+		try:
+			ZoneInfo(timezone)
+		except ZoneInfoNotFoundError as error:
+			raise ValueError("timezone must be a valid IANA timezone name") from error
 
 	@staticmethod
 	def _serialize_default_time(default_time: datetime.datetime | None) -> str | None:
@@ -66,7 +71,7 @@ class Database4:
 		self._validate_timezone(timezone)
 
 		await self.client.table(self.TABLE_NAME).upsert({
-			"user_id": user_id,
+			"id": user_id,
 			"premium_status": premium_status,
 			"default_time": self._serialize_default_time(default_time),
 			"timezone": timezone,
@@ -75,7 +80,7 @@ class Database4:
 	async def get_entry(self, user_id: int) -> dict | None:
 		"""Return a user's universal data row, or None when absent."""
 		self._validate_user_id(user_id)
-		response = await self.client.table(self.TABLE_NAME).select("*").eq("user_id", user_id).execute()
+		response = await self.client.table(self.TABLE_NAME).select("*").eq("id", user_id).execute()
 		return response.data[0] if response.data else None
 
 	async def set_premium_status(self, user_id: int, premium_status: bool):
@@ -83,7 +88,7 @@ class Database4:
 		self._validate_user_id(user_id)
 		self._validate_premium_status(premium_status)
 		await self.client.table(self.TABLE_NAME).upsert({
-			"user_id": user_id,
+			"id": user_id,
 			"premium_status": premium_status,
 		}).execute()
 
@@ -96,14 +101,14 @@ class Database4:
 		"""Set or clear a user's default timestamptz value."""
 		self._validate_user_id(user_id)
 		await self.client.table(self.TABLE_NAME).upsert({
-			"user_id": user_id,
+			"id": user_id,
 			"default_time": self._serialize_default_time(default_time),
 		}).execute()
 
 	async def get_default_time(self, user_id: int) -> str | None:
 		"""Return a user's default time as provided by Supabase, or None."""
 		self._validate_user_id(user_id)
-		response = await self.client.table(self.TABLE_NAME).select("default_time").eq("user_id", user_id).execute()
+		response = await self.client.table(self.TABLE_NAME).select("default_time").eq("id", user_id).execute()
 		if not response.data:
 			return None
 		return response.data[0].get("default_time")
@@ -113,14 +118,14 @@ class Database4:
 		self._validate_user_id(user_id)
 		self._validate_timezone(timezone)
 		await self.client.table(self.TABLE_NAME).upsert({
-			"user_id": user_id,
+			"id": user_id,
 			"timezone": timezone,
 		}).execute()
 
 	async def get_timezone(self, user_id: int) -> str:
 		"""Return a user's timezone, defaulting to UTC when absent or unset."""
 		self._validate_user_id(user_id)
-		response = await self.client.table(self.TABLE_NAME).select("timezone").eq("user_id", user_id).execute()
+		response = await self.client.table(self.TABLE_NAME).select("timezone").eq("id", user_id).execute()
 		if not response.data:
 			return "UTC"
 		return response.data[0].get("timezone") or "UTC"
@@ -128,4 +133,4 @@ class Database4:
 	async def delete_entry(self, user_id: int):
 		"""Delete a user's universal data row."""
 		self._validate_user_id(user_id)
-		await self.client.table(self.TABLE_NAME).delete().eq("user_id", user_id).execute()
+		await self.client.table(self.TABLE_NAME).delete().eq("id", user_id).execute()

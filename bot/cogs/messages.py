@@ -1,17 +1,19 @@
 from discord import app_commands
 from discord.ext import commands
 import discord
-from backend.timezones import COMMON_TIMEZONES, get_local_scheduled_datetime, normalize_timezone_name
+from backend.timezones import (
+    COMMON_TIMEZONES,
+    get_local_scheduled_datetime,
+    get_timezone_suggestions,
+    normalize_timezone_name,
+)
 
 
 async def timezone_autocomplete(interaction: discord.Interaction, current: str):
-    current_value = current.lower()
-    matches = []
-    for timezone_name in COMMON_TIMEZONES:
-        label = timezone_name.replace("/", " / ").replace("_", " ")
-        if current_value in label.lower() or current_value in timezone_name.lower():
-            matches.append(app_commands.Choice(name=label, value=timezone_name))
-    return matches[:25]
+    return [
+        app_commands.Choice(name=label, value=value)
+        for label, value in get_timezone_suggestions(current)
+    ]
 
 
 DAY_OPTIONS = (

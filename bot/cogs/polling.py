@@ -1,20 +1,89 @@
+import datetime
 import logging
 from pathlib import Path
 from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import discord
 from discord import app_commands
 from discord.ext import commands
+
+from backend.timezones import (
+    COMMON_TIMEZONES,
+    get_timezone_suggestions,
+    normalize_timezone_name,
+)
 
 
 logger = logging.getLogger(__name__)
 POLL_VOTES_PATH = Path(__file__).resolve().parents[2] / "poll_yes_votes.txt"
 
 
+def parse_closing_datetime(
+    value: str,
+    timezone_name: str = "UTC",
+    now: datetime.datetime | None = None,
+) -> datetime.datetime:
+    try:
+        closing_time = datetime.datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError(
+            "Enter a valid ISO 8601 datetime, such as 2026-11-27T18:00-08:00."
+        ) from error
+
+    if closing_time.tzinfo is None or closing_time.utcoffset() is None:
+        canonical_timezone = normalize_timezone_name(timezone_name)
+        try:
+            timezone = ZoneInfo(canonical_timezone)
+        except ZoneInfoNotFoundError as error:
+            raise ValueError("Your saved default timezone is not a valid IANA timezone.") from error
+
+        candidates: set[datetime.datetime] = set()
+        for fold in (0, 1):
+            local_time = closing_time.replace(tzinfo=timezone, fold=fold)
+            candidate = local_time.astimezone(datetime.timezone.utc)
+            if candidate.astimezone(timezone).replace(tzinfo=None) == closing_time:
+                candidates.add(candidate)
+
+        if not candidates:
+            raise ValueError(
+                "That local time does not exist because the clock moves forward for daylight saving time."
+            )
+        if len(candidates) > 1:
+            raise ValueError(
+                "That local time is ambiguous because of daylight saving time. Include its UTC offset."
+            )
+        closing_time = candidates.pop()
+
+    closing_time = closing_time.astimezone(datetime.timezone.utc)
+    current_time = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(
+        datetime.timezone.utc
+    )
+    if closing_time <= current_time:
+        raise ValueError("The closing datetime must be in the future.")
+
+    return closing_time
+
+
+async def timezone_autocomplete(_interaction: discord.Interaction, current: str):
+    return [
+        app_commands.Choice(name=label, value=value)
+        for label, value in get_timezone_suggestions(current)
+    ]
+
+
 class PollView(discord.ui.View):
-    def __init__(self, poll_id: str, duration_minutes: int):
-        super().__init__(timeout=duration_minutes * 60)
+    def __init__(
+        self,
+        bot: commands.Bot,
+        poll_id: str,
+        timeout_seconds: float,
+        question: str,
+    ):
+        super().__init__(timeout=timeout_seconds)
+        self.bot = bot
         self.poll_id = poll_id
+        self.question = question
         self.votes: dict[int, bool] = {}
         self.message: discord.Message | None = None
 
@@ -91,41 +160,119 @@ class PollView(discord.ui.View):
             if isinstance(item, discord.ui.Button):
                 item.disabled = True
 
-        if self.message is None:
-            return
+        if self.message is not None:
+            try:
+                await self.message.edit(view=self)
+            except discord.NotFound:
+                logger.info("Poll message %s was deleted before its timeout", self.poll_id)
+            except discord.HTTPException:
+                logger.exception("Could not close poll %s", self.poll_id)
 
-        try:
-            await self.message.edit(view=self)
-        except discord.NotFound:
-            logger.info("Poll message %s was deleted before its timeout", self.poll_id)
-        except discord.HTTPException:
-            logger.exception("Could not close poll %s", self.poll_id)
+        for user_id, voted_yes in self.votes.items():
+            if not voted_yes:
+                continue
+
+            try:
+                user = await self.bot.fetch_user(user_id)
+                await user.send(f"The poll you voted Yes on has closed: **{self.question}**")
+            except discord.NotFound:
+                logger.warning("Could not find yes voter %s for poll %s", user_id, self.poll_id)
+            except discord.Forbidden:
+                logger.info("Could not DM yes voter %s for poll %s", user_id, self.poll_id)
+            except discord.HTTPException:
+                logger.exception("Could not DM yes voter %s for poll %s", user_id, self.poll_id)
 
 
 class PollingCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @app_commands.command(name="default_timezone", description="Set your default timezone")
+    @app_commands.describe(timezone="Your timezone, such as Pacific or America/Los_Angeles")
+    @app_commands.autocomplete(timezone=timezone_autocomplete)
+    async def default_timezone(
+        self,
+        interaction: discord.Interaction,
+        timezone: str,
+    ) -> None:
+        normalized_timezone = normalize_timezone_name(timezone)
+        if normalized_timezone not in COMMON_TIMEZONES:
+            await interaction.response.send_message(
+                "Timezone not recognized. Choose a suggestion such as Pacific or America/Los_Angeles.",
+                ephemeral=True,
+            )
+            return
+
+        db4 = getattr(self.bot, "db4", None)
+        if db4 is None or db4.client is None:
+            await interaction.response.send_message(
+                "Timezone settings are unavailable because DB4 is not connected.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True)
+        await db4.set_timezone(interaction.user.id, normalized_timezone)
+        await interaction.followup.send(
+            f"Your default timezone is now `{normalized_timezone}`. "
+            "Local poll datetimes will use this timezone, including daylight-saving changes.",
+            ephemeral=True,
+        )
+
     @app_commands.command(name="createpoll", description="Create a Yes/No poll")
     @app_commands.guild_only()
     @app_commands.describe(
         time="How long voting stays open, in minutes (1-10080)",
+        close_mode="Choose a duration or a specific date and time",
+        closes_at="Local date/time (YYYY-MM-DD HH:MM) in your default timezone; timezone offset is optional",
         ping_role="Role to notify about the poll",
         message="The question or prompt",
         channel="Text channel for the poll (defaults to this channel)",
     )
+    @app_commands.choices(
+        close_mode=[
+            app_commands.Choice(name="Duration", value="duration"),
+            app_commands.Choice(name="Specific date and time", value="datetime"),
+        ]
+    )
     async def create_poll(
         self,
         interaction: discord.Interaction,
-        time: app_commands.Range[int, 1, 10080],
         ping_role: discord.Role,
         message: str,
+        close_mode: str = "duration",
+        time: app_commands.Range[int, 1, 10080] | None = None,
+        closes_at: str | None = None,
         channel: discord.TextChannel | None = None,
     ) -> None:
         message = message.strip()
         if not message:
             await interaction.response.send_message(
                 "Poll message cannot be empty.",
+                ephemeral=True,
+            )
+            return
+
+        if close_mode == "duration":
+            if time is None or closes_at is not None:
+                await interaction.response.send_message(
+                    "Choose a duration and do not provide a specific closing datetime.",
+                    ephemeral=True,
+                )
+                return
+            closing_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
+                minutes=time
+            )
+        elif close_mode == "datetime":
+            if closes_at is None or time is not None:
+                await interaction.response.send_message(
+                    "Provide a specific closing datetime and do not provide a duration.",
+                    ephemeral=True,
+                )
+                return
+        else:
+            await interaction.response.send_message(
+                "Choose either a duration or a specific date and time.",
                 ephemeral=True,
             )
             return
@@ -163,12 +310,36 @@ class PollingCog(commands.Cog):
                 )
                 return
 
-        await interaction.response.defer(ephemeral=True)
-        poll_view = PollView(uuid4().hex, time)
-        duration_label = "minute" if time == 1 else "minutes"
+        if close_mode == "datetime":
+            db4 = getattr(self.bot, "db4", None)
+            if db4 is None or db4.client is None:
+                await interaction.response.send_message(
+                    "Timezone settings are unavailable because DB4 is not connected.",
+                    ephemeral=True,
+                )
+                return
+
+            await interaction.response.defer(ephemeral=True)
+            if closes_at is None:
+                await interaction.followup.send(
+                    "Provide a specific closing datetime.",
+                    ephemeral=True,
+                )
+                return
+            try:
+                timezone_name = await db4.get_timezone(interaction.user.id)
+                closing_time = parse_closing_datetime(closes_at, timezone_name)
+            except ValueError as error:
+                await interaction.followup.send(str(error), ephemeral=True)
+                return
+        else:
+            await interaction.response.defer(ephemeral=True)
+
+        timeout_seconds = (closing_time - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+        poll_view = PollView(self.bot, uuid4().hex, timeout_seconds, message)
         poll_content = (
             f"{role.mention} **{message}**\n"
-            f"Voting closes in {time} {duration_label}. "
+            f"Voting closes {discord.utils.format_dt(closing_time, style='F')}. "
             "Select a button to vote; you can change your vote while the poll is open."
         )
         if len(poll_content) > 2000:
