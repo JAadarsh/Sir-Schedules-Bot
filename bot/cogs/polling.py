@@ -24,12 +24,51 @@ def parse_closing_datetime(
     timezone_name: str = "UTC",
     now: datetime.datetime | None = None,
 ) -> datetime.datetime:
+    value = value.strip()
     try:
-        closing_time = datetime.datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        closing_time = datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError as error:
-        raise ValueError(
-            "Enter a valid ISO 8601 datetime, such as 2026-11-27T18:00-08:00."
-        ) from error
+        try:
+            closing_clock = datetime.datetime.strptime(value, "%H:%M").time()
+        except ValueError:
+            raise ValueError(
+                "Enter a time such as 11:15 or a valid ISO 8601 datetime, "
+                "such as 2026-11-27T18:00-08:00."
+            ) from error
+
+        canonical_timezone = normalize_timezone_name(timezone_name)
+        try:
+            timezone = ZoneInfo(canonical_timezone)
+        except ZoneInfoNotFoundError as timezone_error:
+            raise ValueError("Your saved default timezone is not a valid IANA timezone.") from timezone_error
+
+        current_time = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(
+            datetime.timezone.utc
+        )
+        local_now = current_time.astimezone(timezone)
+        if 1 <= closing_clock.hour <= 12:
+            hours = (closing_clock.hour % 12, closing_clock.hour % 12 + 12)
+        else:
+            hours = (closing_clock.hour,)
+
+        future_times = []
+        for day_offset in (0, 1):
+            local_date = local_now.date() + datetime.timedelta(days=day_offset)
+            for hour in hours:
+                local_closing_time = datetime.datetime.combine(
+                    local_date,
+                    closing_clock.replace(hour=hour),
+                )
+                future_times.extend(
+                    candidate
+                    for candidate in _local_datetime_candidates(local_closing_time, timezone)
+                    if candidate > current_time
+                )
+        if not future_times:
+            raise ValueError(
+                "That local time does not exist because the clock moves forward for daylight saving time."
+            )
+        return min(future_times)
 
     if closing_time.tzinfo is None or closing_time.utcoffset() is None:
         canonical_timezone = normalize_timezone_name(timezone_name)
@@ -38,12 +77,7 @@ def parse_closing_datetime(
         except ZoneInfoNotFoundError as error:
             raise ValueError("Your saved default timezone is not a valid IANA timezone.") from error
 
-        candidates: set[datetime.datetime] = set()
-        for fold in (0, 1):
-            local_time = closing_time.replace(tzinfo=timezone, fold=fold)
-            candidate = local_time.astimezone(datetime.timezone.utc)
-            if candidate.astimezone(timezone).replace(tzinfo=None) == closing_time:
-                candidates.add(candidate)
+        candidates = _local_datetime_candidates(closing_time, timezone)
 
         if not candidates:
             raise ValueError(
@@ -63,6 +97,20 @@ def parse_closing_datetime(
         raise ValueError("The closing datetime must be in the future.")
 
     return closing_time
+
+
+def _local_datetime_candidates(
+    local_time: datetime.datetime,
+    timezone: ZoneInfo,
+) -> set[datetime.datetime]:
+    candidates: set[datetime.datetime] = set()
+    for fold in (0, 1):
+        candidate = local_time.replace(tzinfo=timezone, fold=fold).astimezone(
+            datetime.timezone.utc
+        )
+        if candidate.astimezone(timezone).replace(tzinfo=None) == local_time:
+            candidates.add(candidate)
+    return candidates
 
 
 async def timezone_autocomplete(_interaction: discord.Interaction, current: str):
@@ -222,26 +270,18 @@ class PollingCog(commands.Cog):
     @app_commands.command(name="createpoll", description="Create a Yes/No poll")
     @app_commands.guild_only()
     @app_commands.describe(
-        time="How long voting stays open, in minutes (1-10080)",
-        close_mode="Choose a duration or a specific date and time",
-        closes_at="Local date/time (YYYY-MM-DD HH:MM) in your default timezone; timezone offset is optional",
+        timer="How long voting stays open, in minutes (1-10080)",
+        closes_at="Local time (HH:MM) or date/time in your default timezone",
         ping_role="Role to notify about the poll",
         message="The question or prompt",
         channel="Text channel for the poll (defaults to this channel)",
-    )
-    @app_commands.choices(
-        close_mode=[
-            app_commands.Choice(name="Duration", value="duration"),
-            app_commands.Choice(name="Specific date and time", value="datetime"),
-        ]
     )
     async def create_poll(
         self,
         interaction: discord.Interaction,
         ping_role: discord.Role,
         message: str,
-        close_mode: str = "duration",
-        time: app_commands.Range[int, 1, 10080] | None = None,
+        timer: app_commands.Range[int, 1, 10080] | None = None,
         closes_at: str | None = None,
         channel: discord.TextChannel | None = None,
     ) -> None:
@@ -253,29 +293,16 @@ class PollingCog(commands.Cog):
             )
             return
 
-        if close_mode == "duration":
-            if time is None or closes_at is not None:
-                await interaction.response.send_message(
-                    "Choose a duration and do not provide a specific closing datetime.",
-                    ephemeral=True,
-                )
-                return
-            closing_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
-                minutes=time
-            )
-        elif close_mode == "datetime":
-            if closes_at is None or time is not None:
-                await interaction.response.send_message(
-                    "Provide a specific closing datetime and do not provide a duration.",
-                    ephemeral=True,
-                )
-                return
-        else:
+        if (timer is None) == (closes_at is None):
             await interaction.response.send_message(
-                "Choose either a duration or a specific date and time.",
+                "Provide either a timer or a closing time, but not both.",
                 ephemeral=True,
             )
             return
+        if timer is not None:
+            closing_time = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(
+                minutes=timer
+            )
 
         guild = interaction.guild
         if guild is None:
@@ -310,7 +337,7 @@ class PollingCog(commands.Cog):
                 )
                 return
 
-        if close_mode == "datetime":
+        if closes_at is not None:
             db4 = getattr(self.bot, "db4", None)
             if db4 is None or db4.client is None:
                 await interaction.response.send_message(
@@ -320,12 +347,6 @@ class PollingCog(commands.Cog):
                 return
 
             await interaction.response.defer(ephemeral=True)
-            if closes_at is None:
-                await interaction.followup.send(
-                    "Provide a specific closing datetime.",
-                    ephemeral=True,
-                )
-                return
             try:
                 timezone_name = await db4.get_timezone(interaction.user.id)
                 closing_time = parse_closing_datetime(closes_at, timezone_name)
