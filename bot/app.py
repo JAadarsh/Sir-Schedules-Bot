@@ -13,10 +13,10 @@ from backend.supabase.SupabaseDB6 import Database6
 from bot.access import check_function_access
 from bot.cogs.access import AccessCog
 from bot.cogs.ai import AICog
-from bot.cogs.messages import DailyMessagesCog, GroupMessagesCog, OneTimeMessagesCog
+# from bot.cogs.messages import DailyMessagesCog, GroupMessagesCog, OneTimeMessagesCog
 from bot.cogs.polling import PollingCog
 from bot.cogs.privacy import PrivacyCog
-from bot.cogs.status import StatusCog
+# from bot.cogs.status import StatusCog
 from bot.config import Config
 from bot.state import AppState
 from bot.tasks.scheduler import Scheduler
@@ -60,11 +60,12 @@ class GreeterBot(commands.Bot):
         await self._connect_database(self.db6, "db6", "Guild access database connected.")
 
         for cog in (
-            StatusCog,
             AccessCog,
-            OneTimeMessagesCog,
-            DailyMessagesCog,
-            GroupMessagesCog,
+            # Temporarily disabled; uncomment these cogs to restore their commands.
+            # StatusCog,
+            # OneTimeMessagesCog,
+            # DailyMessagesCog,
+            # GroupMessagesCog,
             PollingCog,
             PrivacyCog,
             AICog,
