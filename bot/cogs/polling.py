@@ -8,6 +8,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from bot.access import check_function_access
 from backend.timezones import (
     COMMON_TIMEZONES,
     get_timezone_suggestions,
@@ -152,7 +153,7 @@ class PollView(discord.ui.View):
         if interaction.user.bot:
             await interaction.response.send_message("Bots cannot vote in this poll.", ephemeral=True)
             return False
-        return True
+        return await check_function_access(self.bot, interaction)
 
     async def vote_yes(self, interaction: discord.Interaction) -> None:
         await self._record_vote(interaction, True)

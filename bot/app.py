@@ -1,6 +1,7 @@
 import logging
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 
 from backend.supabase.SupabaseDB1 import Database
@@ -8,6 +9,9 @@ from backend.supabase.SupabaseDB2 import Database2
 from backend.supabase.SupabaseDB3 import Database3
 from backend.supabase.SupabaseDB4 import Database4
 from backend.supabase.SupabaseDB5 import Database5
+from backend.supabase.SupabaseDB6 import Database6
+from bot.access import check_function_access
+from bot.cogs.access import AccessCog
 from bot.cogs.ai import AICog
 from bot.cogs.messages import DailyMessagesCog, GroupMessagesCog, OneTimeMessagesCog
 from bot.cogs.polling import PollingCog
@@ -18,10 +22,19 @@ from bot.state import AppState
 from bot.tasks.scheduler import Scheduler
 
 
+class AccessCommandTree(app_commands.CommandTree):
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await check_function_access(self.client, interaction)
+
+
 class GreeterBot(commands.Bot):
     def __init__(self, config: Config):
         intents = discord.Intents.all()
-        super().__init__(command_prefix=commands.when_mentioned, intents=intents)
+        super().__init__(
+            command_prefix=commands.when_mentioned,
+            intents=intents,
+            tree_cls=AccessCommandTree,
+        )
         self.config = config
         self.state = AppState()
         self.db = None
@@ -29,6 +42,7 @@ class GreeterBot(commands.Bot):
         self.db3 = None
         self.db4 = None
         self.db5 = None
+        self.db6 = None
         self.scheduler = None
 
     async def setup_hook(self):
@@ -37,13 +51,24 @@ class GreeterBot(commands.Bot):
         self.db3 = Database3(self.config.supabase_url, self.config.supabase_key)
         self.db4 = Database4(self.config.supabase_url, self.config.supabase_key)
         self.db5 = Database5(self.config.supabase_url, self.config.supabase_key)
+        self.db6 = Database6(self.config.supabase_url, self.config.supabase_key)
         await self._connect_database(self.db, "db1", "Database connected.")
         await self._connect_database(self.db2, "db2", "Daily schedule database connected.")
         await self._connect_database(self.db3, "db3", "Group repeated-message database connected.")
         await self._connect_database(self.db4, "db4", "Universal user data database connected.")
         await self._connect_database(self.db5, "db5", "API latency database connected.")
+        await self._connect_database(self.db6, "db6", "Guild access database connected.")
 
-        for cog in (StatusCog, OneTimeMessagesCog, DailyMessagesCog, GroupMessagesCog, PollingCog, PrivacyCog, AICog):
+        for cog in (
+            StatusCog,
+            AccessCog,
+            OneTimeMessagesCog,
+            DailyMessagesCog,
+            GroupMessagesCog,
+            PollingCog,
+            PrivacyCog,
+            AICog,
+        ):
             await self.add_cog(cog(self))
 
         try:

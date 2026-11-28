@@ -7,6 +7,7 @@ from backend.timezones import (
     get_timezone_suggestions,
     normalize_timezone_name,
 )
+from bot.access import check_function_access
 
 
 async def timezone_autocomplete(interaction: discord.Interaction, current: str):
@@ -28,10 +29,19 @@ DAY_OPTIONS = (
 
 
 class GroupDaysView(discord.ui.View):
-    def __init__(self, owner_id: int, db3, user_id: int, guild_id: int, text: str, scheduled_time):
+    def __init__(
+        self,
+        bot: commands.Bot,
+        owner_id: int,
+        user_id: int,
+        guild_id: int,
+        text: str,
+        scheduled_time,
+    ):
         super().__init__(timeout=120)
+        self.bot = bot
         self.owner_id = owner_id
-        self.db3 = db3
+        self.db3 = bot.db3
         self.user_id = user_id
         self.guild_id = guild_id
         self.text = text
@@ -50,7 +60,7 @@ class GroupDaysView(discord.ui.View):
         if interaction.user.id != self.owner_id:
             await interaction.response.send_message("Only the person who started this command can use this menu.", ephemeral=True)
             return False
-        return True
+        return await check_function_access(self.bot, interaction)
 
     async def select_days(self, interaction: discord.Interaction):
         await interaction.response.defer()
@@ -125,7 +135,14 @@ class OneTimeMessagesCog(commands.Cog):
         elif message_type.value == "group_repeated":
             await interaction.response.send_message(
                 "Select the days for this group repeated message, then press Save schedule.",
-                view=GroupDaysView(interaction.user.id, self.bot.db3, user_id, guild_id, text, scheduled_time),
+                view=GroupDaysView(
+                    self.bot,
+                    interaction.user.id,
+                    user_id,
+                    guild_id,
+                    text,
+                    scheduled_time,
+                ),
                 ephemeral=True,
             )
             return

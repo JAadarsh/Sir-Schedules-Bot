@@ -20,11 +20,13 @@ main.py
 bot/
     __init__.py
     ARCHITECTURE.md
+    access.py
     app.py
     config.py
     state.py
     cogs/
         __init__.py
+        access.py
         ai.py
         messages.py
         privacy.py
@@ -43,6 +45,9 @@ backend/
         SupabaseDB1.py
         SupabaseDB2.py
         SupabaseDB3.py
+        SupabaseDB4.py
+        SupabaseDB5.py
+        SupabaseDB6.py
     timezones.py
 ```
 
@@ -72,7 +77,7 @@ Startup fails early with a `RuntimeError` if any required value is missing.
 
 `bot/app.py` contains `GreeterBot`, the custom `commands.Bot` subclass. Its `setup_hook()` performs one-time asynchronous initialization:
 
-1. Create the `Database`, `Database2`, `Database3`, and `Database5` Supabase access objects.
+1. Create the `Database`, `Database2`, `Database3`, `Database4`, `Database5`, and `Database6` Supabase access objects.
 2. Attempt to connect all database clients.
 3. Register all command cogs.
 4. Synchronize slash commands with Discord.
@@ -149,6 +154,12 @@ The cog delegates database operations to `DataService` rather than implementing 
 
 Located in `bot/cogs/status.py`. It exposes `/database_status`, which reports the latest health state recorded for the one-time and daily-message databases.
 
+### `AccessCog`
+
+Located in `bot/cogs/access.py`. It exposes `/grant_command_role`, `/revoke_command_role`, and `/list_command_roles`. Only a guild owner or a member with Discord's Administrator permission can manage the role allowlist.
+
+`AccessCommandTree` checks every application command centrally. Guild owners and members with Administrator permission are always authorized; other members need a role listed in `DB6_Guild_Details.allowed_role_ids`. Access-check failures deny the command. Interactive poll and schedule views also recheck authorization when used.
+
 ### `AICog`
 
 Located in `bot/cogs/ai.py`. It exposes `/say_something`. Because the OpenRouter client is synchronous, the request runs in `asyncio.to_thread()` so it does not block Discord's event loop.
@@ -224,6 +235,18 @@ The persistence classes remain under `backend/supabase/` and communicate with Su
 - `SupabaseDB2.Database2` manages `DB2_Repeated_Messages`, including recurring messages, recipients, timestamps, and the `int8` `index` primary key that allows multiple messages per user and guild.
 - `SupabaseDB3.Database3` manages role-based repeated messages, including its day bitmask, send count, timestamps, and role recipients.
 - `SupabaseDB5.Database5` inserts one measurement for each OpenRouter request made by the bot into `DB5_Metrics`. `created_at` is the UTC request-start time, `latency` is the end-to-end request duration in milliseconds, and nullable `token_use` stores OpenRouter's `usage.total_tokens` when returned.
+- `SupabaseDB6.Database6` stores each guild's additional command-access role IDs in `DB6_Guild_Details`.
+
+Recommended `DB6_Guild_Details` schema:
+
+```sql
+CREATE TABLE public."DB6_Guild_Details" (
+    guild_id bigint PRIMARY KEY,
+    allowed_role_ids bigint[] NOT NULL DEFAULT '{}',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+```
 
 Recommended `DB5_Metrics` schema:
 
