@@ -59,6 +59,8 @@ def response_with_metrics(
     prompt: str,
     reasoning: bool = True,
     model: str = MODEL_NAME,
+    *,
+    system_prompt: str | None = None,
 ) -> APIResponse:
     """Send a non-streaming request and return its response and measured usage."""
     if not OR_TOKEN:
@@ -66,11 +68,22 @@ def response_with_metrics(
     if model not in AVAILABLE_MODELS:
         raise ValueError(f'Unsupported OpenRouter model: {model}')
 
+    messages = []
+    if system_prompt is not None:
+        messages.append({'role': 'system', 'content': system_prompt})
+        messages.append({'role': 'user', 'content': prompt})
+    else:
+        messages.append({
+            'role': 'user',
+            'content': (
+                "Respond to this prompt very briefly in under 100 words "
+                f"with no special characters: {prompt}"
+            ),
+        })
+
     payload = {
         'model': model,
-        'messages': [
-            {'role': 'user', 'content': f"Respond to this prompt very briefly in under 100 words with no special characters: {prompt}"}
-        ],
+        'messages': messages,
     }
 
     if reasoning:

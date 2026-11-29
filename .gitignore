@@ -12,12 +12,23 @@ testfilemain.py
 testfileOR.py
 bot/cogs/test_polling.py
 backend/supabase/SupabaseTest.py
-backend\openrouterpy\test_openrouterrequests.py
+backend/openrouterpy/test_openrouterrequests.py
 backend/supabase/test_supabase_requests.py
 backend/supabase/test_supabase_db5.py
 backend/supabase/test_supabase_db6.py
+
 test_timezones.py
 .pytest_cache/
+
+# Test files across the repository
+**/test*.py
+**/*test*.py
+**/Test*.py
+**/*Test*.py
+**/*.test.*
+**/*.spec.*
+**/tests/
+**/__tests__/
 
 # .ts .js & .json files
 node_modules/
