@@ -12,6 +12,7 @@ testfilemain.py
 testfileOR.py
 bot/cogs/test_polling.py
 backend/supabase/SupabaseTest.py
+backend\openrouterpy\test_openrouterrequests.py
 backend/supabase/test_supabase_requests.py
 backend/supabase/test_supabase_db5.py
 backend/supabase/test_supabase_db6.py
