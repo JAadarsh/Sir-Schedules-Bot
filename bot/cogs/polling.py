@@ -264,6 +264,27 @@ class PollingCog(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
 
+    @app_commands.command(name="help", description="Show setup and poll command help")
+    async def help(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_message(
+            "**Getting started**\n"
+            "1. Run `/default_timezone` first and choose your timezone from the suggestions. "
+            "This is used for local poll closing times and AI-created polls.\n\n"
+            "**Regular poll — `/createpoll`**\n"
+            "Choose a `ping_role`, enter the poll `message`, then provide either a "
+            "`timer` in minutes or a `closes_at` time (for example, `7:30 PM`). "
+            "You can optionally choose a `channel`.\n\n"
+            "**AI poll — `/use_ai`**\n"
+            "Choose a `ping_role` and describe the poll plus when voting should end "
+            "in `prompt` (for example, “Ask whether we should host game night; close at 7:30 PM”). "
+            "The AI turns that into a poll using your timezone.\n\n"
+            "**Ask the AI — `/say_something`**\n"
+            "Enter a `prompt` to get a general AI-generated response; this does not create a poll.\n\n"
+            "If you cannot use poll commands, ask a server admin to grant your role access "
+            "with `/grant_command_role`.",
+            ephemeral=True,
+        )
+
     @app_commands.command(name="default_timezone", description="Set your default timezone")
     @app_commands.describe(timezone="Your timezone, such as Pacific or America/Los_Angeles")
     @app_commands.autocomplete(timezone=timezone_autocomplete)
