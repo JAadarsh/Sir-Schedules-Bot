@@ -6,11 +6,11 @@
 
 
 
-**Please welcome v0.4.1! Very large updates and changes. Most unnecessary functions removed for now. We're going to focus on polling and sending dms to those who respond.** 
+**Please welcome v0.4.1! Very large updates and changes. Most unnecessary functions removed for now. We're going to focus on polling and sending dms to those who respond.**
 
 
 
-Currently in development, but is operational in our pre-release version. 
+Currently in development, but is operational in our pre-release version.
 
 
 
@@ -25,14 +25,6 @@ Currently in development, but is operational in our pre-release version.
 **Supabase** - SQL Database Hosting \[AWS]
 
 **Openrouter** - AI API hosting
-
-
-
-### Development Team
-
-
-
-**Aadarsh Joshi**
 
 
 
