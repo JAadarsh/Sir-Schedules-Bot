@@ -10,7 +10,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.access import check_function_access
+from bot.access import check_server_command_access
 from backend.openrouterpy import OpenRouterRequests
 from backend.timezones import (
     COMMON_TIMEZONES,
@@ -181,7 +181,7 @@ class PollView(discord.ui.View):
         if interaction.user.bot:
             await interaction.response.send_message("Bots cannot vote in this poll.", ephemeral=True)
             return False
-        return await check_function_access(self.bot, interaction)
+        return True
 
     async def vote_yes(self, interaction: discord.Interaction) -> None:
         await self._record_vote(interaction, True)
@@ -314,6 +314,9 @@ class PollingCog(commands.Cog):
         closes_at: str | None = None,
         channel: discord.TextChannel | None = None,
     ) -> None:
+        if not await check_server_command_access(self.bot, interaction):
+            return
+
         message = message.strip()
         if not message:
             await interaction.response.send_message(
@@ -405,6 +408,9 @@ class PollingCog(commands.Cog):
         prompt: str,
         ping_role: discord.Role,
     ) -> None:
+        if not await check_server_command_access(self.bot, interaction):
+            return
+
         prompt = prompt.strip()
         if not prompt:
             await interaction.response.send_message(

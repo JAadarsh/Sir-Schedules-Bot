@@ -1,7 +1,6 @@
 import logging
 
 import discord
-from discord import app_commands
 from discord.ext import commands
 
 from backend.supabase.SupabaseDB1 import Database
@@ -10,7 +9,6 @@ from backend.supabase.SupabaseDB3 import Database3
 from backend.supabase.SupabaseDB4 import Database4
 from backend.supabase.SupabaseDB5 import Database5
 from backend.supabase.SupabaseDB6 import Database6
-from bot.access import check_function_access
 from bot.cogs.access import AccessCog
 from bot.cogs.ai import AICog
 # from bot.cogs.messages import DailyMessagesCog, GroupMessagesCog, OneTimeMessagesCog
@@ -22,18 +20,12 @@ from bot.state import AppState
 from bot.tasks.scheduler import Scheduler
 
 
-class AccessCommandTree(app_commands.CommandTree):
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        return await check_function_access(self.client, interaction)
-
-
 class GreeterBot(commands.Bot):
     def __init__(self, config: Config):
         intents = discord.Intents.all()
         super().__init__(
             command_prefix=commands.when_mentioned,
             intents=intents,
-            tree_cls=AccessCommandTree,
         )
         self.config = config
         self.state = AppState()
@@ -73,15 +65,22 @@ class GreeterBot(commands.Bot):
             await self.add_cog(cog(self))
 
         try:
-            synced = await self.tree.sync()
-            print(f"Synced {len(synced)} global slash commands.")
-            registered = [command.name for command in self.tree.walk_commands()]
-            print(f"Registered slash command names: {registered}")
+            await self._sync_application_commands()
         except Exception as error:
             print(f"Command sync error: {error}")
 
         self.scheduler = Scheduler(self)
         self.scheduler.start()
+
+    async def _sync_application_commands(self) -> None:
+        guild_id = self.config.command_guild_id
+        guild = discord.Object(id=guild_id)
+        self.tree.clear_commands(guild=guild)
+        self.tree.copy_global_to(guild=guild)
+        synced = await self.tree.sync(guild=guild)
+        self.tree.clear_commands(guild=None)
+        await self.tree.sync()
+        print(f"Synced {len(synced)} slash commands to guild {guild_id} and cleared global commands.")
 
     async def _connect_database(self, database, health_key: str, success_message: str):
         try:

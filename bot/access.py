@@ -6,8 +6,8 @@ import discord
 logger = logging.getLogger(__name__)
 
 
-async def check_function_access(bot, interaction: discord.Interaction) -> bool:
-    """Authorize a guild administrator or a member with an allowed guild role."""
+async def check_server_command_access(bot, interaction: discord.Interaction) -> bool:
+    """Authorize a guild administrator or allowlisted role for server commands."""
     if interaction.guild_id is None:
         await _send_access_response(
             interaction,
@@ -51,7 +51,7 @@ async def check_function_access(bot, interaction: discord.Interaction) -> bool:
 
     await _send_access_response(
         interaction,
-        "You need Discord Administrator permission or an authorized role to use bot commands.",
+        "You need Discord Administrator permission or an authorized role to use this server command.",
     )
     return False
 

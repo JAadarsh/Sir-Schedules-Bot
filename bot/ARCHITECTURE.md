@@ -158,7 +158,7 @@ Located in `bot/cogs/status.py`. It exposes `/database_status`, which reports th
 
 Located in `bot/cogs/access.py`. It exposes `/grant_command_role`, `/revoke_command_role`, and `/list_command_roles`. Only a guild owner or a member with Discord's Administrator permission can manage the role allowlist.
 
-`AccessCommandTree` checks every application command centrally. Guild owners and members with Administrator permission are always authorized; other members need a role listed in `DB6_Guild_Details.allowed_role_ids`. Access-check failures deny the command. Interactive poll and schedule views also recheck authorization when used.
+Server-level commands check authorization individually. Guild owners and members with Administrator permission are always authorized; other members need a role listed in `DB6_Guild_Details.allowed_role_ids`. Access-check failures deny the server command. Personal commands such as `/default_timezone` and privacy controls do not require server access. Poll creation is restricted, but poll voting is open to all non-bot users.
 
 ### `AICog`
 

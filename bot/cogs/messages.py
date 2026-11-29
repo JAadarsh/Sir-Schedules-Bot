@@ -7,7 +7,7 @@ from backend.timezones import (
     get_timezone_suggestions,
     normalize_timezone_name,
 )
-from bot.access import check_function_access
+from bot.access import check_server_command_access
 
 
 async def timezone_autocomplete(interaction: discord.Interaction, current: str):
@@ -60,7 +60,7 @@ class GroupDaysView(discord.ui.View):
         if interaction.user.id != self.owner_id:
             await interaction.response.send_message("Only the person who started this command can use this menu.", ephemeral=True)
             return False
-        return await check_function_access(self.bot, interaction)
+        return await check_server_command_access(self.bot, interaction)
 
     async def select_days(self, interaction: discord.Interaction):
         await interaction.response.defer()
