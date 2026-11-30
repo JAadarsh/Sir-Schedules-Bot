@@ -1,30 +1,16 @@
 # Sir Schedule's Bot
 
+
+
 ## Overview
 
 
 
-Do you have to do something every morning for your discord server? Any message you want to give someone? Or do you just want to send a check in message? In any case, this discord bot is designed so you can automate daily tasks!
+**Please welcome v0.4.2! Very large updates and changes. Most unnecessary functions removed for now. We're going to focus on polling and sending dms to those who respond yes to them. Expect updates rolling out.**
 
 
 
-Preload a question of the day to send at a specific time, schedule a DM to a friend, or get a surprise with our AI integration features!
-
-
-
-Currently in development, but is now available!
-
-
-
-**Please welcome v0.3.1! This version brings QOL overhauls, better scheduling, and bug fixes. More QOL and patches to roll out within the next few weeks.** 
-
-
-
-### Development Team
-
-
-
-**Aadarsh Joshi**
+Currently in development, but is operational in our pre-release version.
 
 
 
@@ -38,25 +24,45 @@ Currently in development, but is now available!
 
 **Supabase** - SQL Database Hosting \[AWS]
 
-
-
-## Rights \& Notices
-
-
-
-Feel free to use this project while citing credit. Reach out to inquire about for-profit usage in any capacity.
+**Openrouter** - AI API hosting
 
 
 
-Generative artificial intelligence was utilized to accelerate workflows (not vibe-coded).
+## Rights
 
 
 
 Copyright \& IP of Aadarsh Joshi 2026.
 
+Feel free to use this project while citing credit. Reach out to ask about for-profit usage in any capacity.
+
+
+
+## Privacy Notice
+
+
+
+Any \& all data linked to an account may be deleted at the request of the user. Developer performance and any data related to AI calls may be recorded and kept at the request of the relevant parties.
+
+
+
+**Data sent to AI calls may be used for training data, per OpenRouter.**
+
 
 
 ## Changelog
+
+
+
+**v0.4.2: QOL updates to polling \& bug fixes.**
+
+
+
+v0.4.1: Polling overhaul. Several bug and privacy fixes.
+
+
+
+v0.3.2: Features, data tracking, analysis, \& more.
 
 
 

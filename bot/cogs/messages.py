@@ -1,18 +1,20 @@
 from discord import app_commands
 from discord.ext import commands
 import discord
-
-from backend.timezones import COMMON_TIMEZONES, get_local_scheduled_datetime, normalize_timezone_name
+from backend.timezones import (
+    COMMON_TIMEZONES,
+    get_local_scheduled_datetime,
+    get_timezone_suggestions,
+    normalize_timezone_name,
+)
+from bot.access import check_server_command_access
 
 
 async def timezone_autocomplete(interaction: discord.Interaction, current: str):
-    current_value = current.lower()
-    matches = []
-    for timezone_name in COMMON_TIMEZONES:
-        label = timezone_name.replace("/", " / ").replace("_", " ")
-        if current_value in label.lower() or current_value in timezone_name.lower():
-            matches.append(app_commands.Choice(name=label, value=timezone_name))
-    return matches[:25]
+    return [
+        app_commands.Choice(name=label, value=value)
+        for label, value in get_timezone_suggestions(current)
+    ]
 
 
 DAY_OPTIONS = (
@@ -27,10 +29,19 @@ DAY_OPTIONS = (
 
 
 class GroupDaysView(discord.ui.View):
-    def __init__(self, owner_id: int, db3, user_id: int, guild_id: int, text: str, scheduled_time):
+    def __init__(
+        self,
+        bot: commands.Bot,
+        owner_id: int,
+        user_id: int,
+        guild_id: int,
+        text: str,
+        scheduled_time,
+    ):
         super().__init__(timeout=120)
+        self.bot = bot
         self.owner_id = owner_id
-        self.db3 = db3
+        self.db3 = bot.db3
         self.user_id = user_id
         self.guild_id = guild_id
         self.text = text
@@ -49,7 +60,7 @@ class GroupDaysView(discord.ui.View):
         if interaction.user.id != self.owner_id:
             await interaction.response.send_message("Only the person who started this command can use this menu.", ephemeral=True)
             return False
-        return True
+        return await check_server_command_access(self.bot, interaction)
 
     async def select_days(self, interaction: discord.Interaction):
         await interaction.response.defer()
@@ -124,7 +135,14 @@ class OneTimeMessagesCog(commands.Cog):
         elif message_type.value == "group_repeated":
             await interaction.response.send_message(
                 "Select the days for this group repeated message, then press Save schedule.",
-                view=GroupDaysView(interaction.user.id, self.bot.db3, user_id, guild_id, text, scheduled_time),
+                view=GroupDaysView(
+                    self.bot,
+                    interaction.user.id,
+                    user_id,
+                    guild_id,
+                    text,
+                    scheduled_time,
+                ),
                 ephemeral=True,
             )
             return
