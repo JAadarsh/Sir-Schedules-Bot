@@ -2,7 +2,6 @@ import asyncio
 import datetime
 import json
 import logging
-from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -20,7 +19,6 @@ from backend.timezones import (
 
 
 logger = logging.getLogger(__name__)
-POLL_VOTES_PATH = Path(__file__).resolve().parents[2] / "poll_yes_votes.txt"
 
 
 def parse_closing_datetime(
@@ -163,6 +161,7 @@ class PollView(discord.ui.View):
         self.question = question
         self.votes: dict[int, bool] = {}
         self.message: discord.Message | None = None
+        self._vote_lock = asyncio.Lock()
 
         self.yes_button = discord.ui.Button(
             label="Yes (0)",
@@ -190,47 +189,31 @@ class PollView(discord.ui.View):
         await self._record_vote(interaction, False)
 
     async def _record_vote(self, interaction: discord.Interaction, vote: bool) -> None:
-        user_id = interaction.user.id
-        previous_vote = self.votes.get(user_id)
-        self.votes[user_id] = vote
+        async with self._vote_lock:
+            user_id = interaction.user.id
+            previous_vote = self.votes.get(user_id)
+            self.votes[user_id] = vote
 
-        try:
-            self._save_yes_votes()
-        except OSError:
-            if previous_vote is None:
-                self.votes.pop(user_id)
-            else:
-                self.votes[user_id] = previous_vote
-            logger.exception("Could not save yes votes for poll %s", self.poll_id)
-            await interaction.response.send_message(
-                "Your vote could not be saved. Please try again.",
-                ephemeral=True,
-            )
-            return
+            try:
+                await self.bot.db7.set_yes_user_ids(
+                    self.poll_id,
+                    [voter_id for voter_id, voted_yes in self.votes.items() if voted_yes],
+                )
+            except Exception:
+                if previous_vote is None:
+                    self.votes.pop(user_id)
+                else:
+                    self.votes[user_id] = previous_vote
+                logger.exception("Could not save votes for poll %s", self.poll_id)
+                await interaction.response.send_message(
+                    "Your vote could not be saved. Please try again.",
+                    ephemeral=True,
+                )
+                return
 
-        self.yes_button.label = f"Yes ({sum(self.votes.values())})"
-        self.no_button.label = f"No ({len(self.votes) - sum(self.votes.values())})"
-        await interaction.response.edit_message(view=self)
-
-    def _save_yes_votes(self) -> None:
-        existing_lines = []
-        if POLL_VOTES_PATH.exists():
-            existing_lines = [
-                line
-                for line in POLL_VOTES_PATH.read_text(encoding="utf-8").splitlines()
-                if line.partition(":")[0] != self.poll_id
-            ]
-
-        yes_vote_lines = [
-            f"{self.poll_id}: {user_id}"
-            for user_id, vote in sorted(self.votes.items())
-            if vote
-        ]
-        lines = [*existing_lines, *yes_vote_lines]
-        POLL_VOTES_PATH.write_text(
-            "\n".join(lines) + ("\n" if lines else ""),
-            encoding="utf-8",
-        )
+            self.yes_button.label = f"Yes ({sum(self.votes.values())})"
+            self.no_button.label = f"No ({len(self.votes) - sum(self.votes.values())})"
+            await interaction.response.edit_message(view=self)
 
     async def on_timeout(self) -> None:
         for item in self.children:
@@ -557,7 +540,8 @@ class PollingCog(commands.Cog):
         closing_time: datetime.datetime,
     ) -> None:
         timeout_seconds = (closing_time - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
-        poll_view = PollView(self.bot, uuid4().hex, timeout_seconds, message)
+        poll_id = uuid4().hex
+        poll_view = PollView(self.bot, poll_id, timeout_seconds, message)
         poll_content = (
             f"{role.mention} **{message}**\n"
             f"Voting closes {discord.utils.format_dt(closing_time, style='F')}. "
@@ -566,6 +550,32 @@ class PollingCog(commands.Cog):
         if len(poll_content) > 2000:
             await interaction.followup.send(
                 "Poll message is too long. Please shorten it and try again.",
+                ephemeral=True,
+            )
+            return
+
+        if interaction.guild_id is None:
+            await interaction.followup.send(
+                "Polls can only be created in a server.",
+                ephemeral=True,
+            )
+            return
+
+        created_at = datetime.datetime.now(datetime.timezone.utc)
+        try:
+            await self.bot.db7.create_poll(
+                poll_id,
+                interaction.guild_id,
+                created_at,
+                closing_time,
+            )
+        except ValueError as error:
+            await interaction.followup.send(str(error), ephemeral=True)
+            return
+        except Exception:
+            logger.exception("Could not create DB7 poll data for poll %s", poll_id)
+            await interaction.followup.send(
+                "Poll data could not be stored. Please try again later.",
                 ephemeral=True,
             )
             return
