@@ -6,7 +6,7 @@
 
 
 
-**Please welcome v0.4.1! Very large updates and changes. Most unnecessary functions removed for now. We're going to focus on polling and sending dms to those who respond.**
+**Please welcome v0.4.2! Very large updates and changes. Most unnecessary functions removed for now. We're going to focus on polling and sending dms to those who respond yes to them. Expect updates rolling out.**
 
 
 
@@ -54,7 +54,11 @@ Any \& all data linked to an account may be deleted at the request of the user. 
 
 
 
-**v0.4.1: Polling overhaul. Several bug and privacy fixes.**
+**v0.4.2: QOL updates to polling \& bug fixes.**
+
+
+
+v0.4.1: Polling overhaul. Several bug and privacy fixes.
 
 
 
