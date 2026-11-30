@@ -10,7 +10,6 @@ from backend.openrouterpy import OpenRouterRequests
 
 logger = logging.getLogger(__name__)
 
-
 class AICog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot

@@ -122,13 +122,13 @@ class Database4:
 			"timezone": timezone,
 		}).execute()
 
-	async def get_timezone(self, user_id: int) -> str:
-		"""Return a user's timezone, defaulting to UTC when absent or unset."""
+	async def get_timezone(self, user_id: int) -> str | None:
+		"""Return a user's timezone, or None when no timezone is saved."""
 		self._validate_user_id(user_id)
 		response = await self.client.table(self.TABLE_NAME).select("timezone").eq("id", user_id).execute()
 		if not response.data:
-			return "UTC"
-		return response.data[0].get("timezone") or "UTC"
+			return None
+		return response.data[0].get("timezone") or None
 
 	async def delete_entry(self, user_id: int):
 		"""Delete a user's universal data row."""
