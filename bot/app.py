@@ -80,11 +80,12 @@ class GreeterBot(commands.Bot):
         guild_id = self.config.command_guild_id
         guild = discord.Object(id=guild_id)
         self.tree.clear_commands(guild=guild)
-        self.tree.copy_global_to(guild=guild)
-        synced = await self.tree.sync(guild=guild)
-        self.tree.clear_commands(guild=None)
-        await self.tree.sync()
-        print(f"Synced {len(synced)} slash commands to guild {guild_id} and cleared global commands.")
+        await self.tree.sync(guild=guild)
+        synced = await self.tree.sync()
+        print(
+            f"Synced {len(synced)} slash commands globally and cleared "
+            f"guild-specific commands for guild {guild_id}."
+        )
 
     async def _connect_database(self, database, health_key: str, success_message: str):
         try:

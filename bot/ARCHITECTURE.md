@@ -80,7 +80,7 @@ Startup fails early with a `RuntimeError` if any required value is missing.
 1. Create the `Database`, `Database2`, `Database3`, `Database4`, `Database5`, and `Database6` Supabase access objects.
 2. Attempt to connect all database clients.
 3. Register all command cogs.
-4. Synchronize slash commands with Discord.
+4. Clear any stale guild-specific commands in the configured test server and synchronize the registered slash commands globally.
 5. Create and start the `Scheduler`.
 
 `on_ready()` only handles the online presence and login message. This keeps one-time initialization out of a reconnect-sensitive event.
