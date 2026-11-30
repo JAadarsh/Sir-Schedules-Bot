@@ -36,3 +36,4 @@ dist/
 
 # other personal gitignore files
 todo_local.txt
+export_supabase.txt
