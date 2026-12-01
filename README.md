@@ -54,7 +54,11 @@ Any \& all data linked to an account may be deleted at the request of the user. 
 
 
 
-**v0.4.2: QOL updates to polling \& bug fixes.**
+v0.4.3: Added the ability to view names of poll + Bug patches \& db security update. 
+
+
+
+v0.4.2: QOL updates to polling \& bug fixes.
 
 
 
