@@ -242,3 +242,15 @@ class Database7:
             .lte("end_at", now.isoformat())
             .execute()
         )
+
+    async def delete_poll(self, poll_id: str) -> None:
+        """Delete an active poll; the database archives the row before removal."""
+        if not isinstance(poll_id, str) or not poll_id.strip():
+            raise ValueError("poll_id must be a non-empty string")
+
+        await (
+            self._get_client().table(self.TABLE_NAME)
+            .delete()
+            .eq("poll_id", poll_id)
+            .execute()
+        )

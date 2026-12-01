@@ -256,6 +256,8 @@ class PollView(discord.ui.View):
         self._vote_lock = asyncio.Lock()
         self._close_lock = asyncio.Lock()
         self._deadline_task: asyncio.Task[None] | None = None
+        self._message_closed = False
+        self._notifications_sent = False
         self._closed = False
 
         self.yes_button = discord.ui.Button(
@@ -365,40 +367,49 @@ class PollView(discord.ui.View):
             if self._closed:
                 return
 
-            async with self._vote_lock:
-                for item in self.children:
-                    if isinstance(item, discord.ui.Button):
-                        item.disabled = True
+            if not self._message_closed:
+                async with self._vote_lock:
+                    for item in self.children:
+                        if isinstance(item, discord.ui.Button):
+                            item.disabled = True
 
-                if self.message is None:
-                    return
+                    if self.message is None:
+                        return
 
-                try:
-                    await self.message.edit(view=self)
-                except discord.NotFound:
-                    logger.info("Poll message %s was deleted before its timeout", self.poll_id)
-                except discord.HTTPException:
-                    logger.exception("Could not close poll %s", self.poll_id)
-                    return
+                    try:
+                        await self.message.edit(view=self)
+                    except discord.NotFound:
+                        logger.info("Poll message %s was deleted before its timeout", self.poll_id)
+                    except discord.HTTPException:
+                        logger.exception("Could not close poll %s", self.poll_id)
+                        return
 
-                self._closed = True
-                self.stop()
-                yes_voter_ids = [
-                    user_id
-                    for user_id, voted_yes in self.votes.items()
-                    if voted_yes
-                ]
+                    self._message_closed = True
+                    self.stop()
 
-        for user_id in yes_voter_ids:
+            if not self._notifications_sent:
+                self._notifications_sent = True
+                for user_id, voted_yes in self.votes.items():
+                    if not voted_yes:
+                        continue
+
+                    try:
+                        user = await self.bot.fetch_user(user_id)
+                        await user.send(f"The poll you voted Yes on has closed: **{self.question}**")
+                    except discord.NotFound:
+                        logger.warning("Could not find yes voter %s for poll %s", user_id, self.poll_id)
+                    except discord.Forbidden:
+                        logger.info("Could not DM yes voter %s for poll %s", user_id, self.poll_id)
+                    except discord.HTTPException:
+                        logger.exception("Could not DM yes voter %s for poll %s", user_id, self.poll_id)
+
             try:
-                user = await self.bot.fetch_user(user_id)
-                await user.send(f"The poll you voted Yes on has closed: **{self.question}**")
-            except discord.NotFound:
-                logger.warning("Could not find yes voter %s for poll %s", user_id, self.poll_id)
-            except discord.Forbidden:
-                logger.info("Could not DM yes voter %s for poll %s", user_id, self.poll_id)
-            except discord.HTTPException:
-                logger.exception("Could not DM yes voter %s for poll %s", user_id, self.poll_id)
+                await self.bot.db7.delete_poll(self.poll_id)
+            except Exception:
+                logger.exception("Could not move closed poll %s out of DB7", self.poll_id)
+                return
+
+            self._closed = True
 
 
 async def _get_response_names(
