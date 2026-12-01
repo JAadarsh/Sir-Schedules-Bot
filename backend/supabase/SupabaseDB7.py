@@ -95,6 +95,37 @@ class Database7:
             "end_at": end_at.isoformat(),
         }).execute()
 
+    async def get_poll_end_at(
+        self,
+        poll_id: str,
+        guild_id: int,
+    ) -> datetime.datetime:
+        """Return the persisted UTC closing time for a poll in the given guild."""
+        if not isinstance(poll_id, str) or not poll_id.strip():
+            raise ValueError("poll_id must be a non-empty string")
+        self._validate_id(guild_id, "guild_id")
+
+        response = await (
+            self._get_client().table(self.TABLE_NAME)
+            .select("end_at")
+            .eq("poll_id", poll_id)
+            .eq("guild_id", guild_id)
+            .execute()
+        )
+        if not response.data:
+            raise ValueError("Poll data could not be found.")
+
+        end_at = response.data[0].get("end_at")
+        if not isinstance(end_at, str):
+            raise TypeError("end_at must be a timestamp string")
+        try:
+            parsed_end_at = datetime.datetime.fromisoformat(
+                end_at.replace("Z", "+00:00")
+            )
+        except ValueError as error:
+            raise ValueError("Stored poll end_at is not a valid ISO 8601 timestamp") from error
+        return self._normalize_timestamp(parsed_end_at, "end_at")
+
     async def set_votes(
         self,
         poll_id: str,

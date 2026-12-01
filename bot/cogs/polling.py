@@ -241,18 +241,22 @@ class PollView(discord.ui.View):
         self,
         bot: commands.Bot,
         poll_id: str,
-        timeout_seconds: float,
+        end_at: datetime.datetime,
         question: str,
         show_responses: bool = False,
     ):
-        super().__init__(timeout=timeout_seconds)
+        super().__init__(timeout=None)
         self.bot = bot
         self.poll_id = poll_id
+        self.end_at = end_at.astimezone(datetime.timezone.utc)
         self.question = question
         self.show_responses = show_responses
         self.votes: dict[int, bool] = {}
         self.message: discord.Message | None = None
         self._vote_lock = asyncio.Lock()
+        self._close_lock = asyncio.Lock()
+        self._deadline_task: asyncio.Task[None] | None = None
+        self._closed = False
 
         self.yes_button = discord.ui.Button(
             label="Yes (0)",
@@ -266,6 +270,20 @@ class PollView(discord.ui.View):
         self.no_button.callback = self.vote_no
         self.add_item(self.yes_button)
         self.add_item(self.no_button)
+
+    def start_deadline(self) -> None:
+        self._deadline_task = asyncio.create_task(self._close_at_deadline())
+
+    async def _close_at_deadline(self) -> None:
+        while not self._closed:
+            seconds_until_close = (
+                self.end_at - datetime.datetime.now(datetime.timezone.utc)
+            ).total_seconds()
+            if seconds_until_close > 0:
+                await asyncio.sleep(seconds_until_close)
+            await self.on_timeout()
+            if not self._closed:
+                await asyncio.sleep(60)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.bot:
@@ -281,6 +299,13 @@ class PollView(discord.ui.View):
 
     async def _record_vote(self, interaction: discord.Interaction, vote: bool) -> None:
         async with self._vote_lock:
+            if datetime.datetime.now(datetime.timezone.utc) >= self.end_at:
+                await interaction.response.send_message(
+                    "This poll is closed.",
+                    ephemeral=True,
+                )
+                return
+
             user_id = interaction.user.id
             previous_vote = self.votes.get(user_id)
             self.votes[user_id] = vote
@@ -336,22 +361,35 @@ class PollView(discord.ui.View):
             )
 
     async def on_timeout(self) -> None:
-        for item in self.children:
-            if isinstance(item, discord.ui.Button):
-                item.disabled = True
+        async with self._close_lock:
+            if self._closed:
+                return
 
-        if self.message is not None:
-            try:
-                await self.message.edit(view=self)
-            except discord.NotFound:
-                logger.info("Poll message %s was deleted before its timeout", self.poll_id)
-            except discord.HTTPException:
-                logger.exception("Could not close poll %s", self.poll_id)
+            async with self._vote_lock:
+                for item in self.children:
+                    if isinstance(item, discord.ui.Button):
+                        item.disabled = True
 
-        for user_id, voted_yes in self.votes.items():
-            if not voted_yes:
-                continue
+                if self.message is None:
+                    return
 
+                try:
+                    await self.message.edit(view=self)
+                except discord.NotFound:
+                    logger.info("Poll message %s was deleted before its timeout", self.poll_id)
+                except discord.HTTPException:
+                    logger.exception("Could not close poll %s", self.poll_id)
+                    return
+
+                self._closed = True
+                self.stop()
+                yes_voter_ids = [
+                    user_id
+                    for user_id, voted_yes in self.votes.items()
+                    if voted_yes
+                ]
+
+        for user_id in yes_voter_ids:
             try:
                 user = await self.bot.fetch_user(user_id)
                 await user.send(f"The poll you voted Yes on has closed: **{self.question}**")
@@ -848,7 +886,6 @@ class PollingCog(commands.Cog):
         message: str,
         closing_time: datetime.datetime,
     ) -> None:
-        timeout_seconds = (closing_time - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
         poll_id = uuid4().hex
         poll_content = (
             f"{role.mention} **{message}**\n"
@@ -880,6 +917,10 @@ class PollingCog(commands.Cog):
                 message,
                 show_responses,
             )
+            end_at = await self.bot.db7.get_poll_end_at(
+                poll_id,
+                interaction.guild_id,
+            )
         except ValueError as error:
             await interaction.followup.send(str(error), ephemeral=True)
             return
@@ -894,7 +935,7 @@ class PollingCog(commands.Cog):
         poll_view = PollView(
             self.bot,
             poll_id,
-            timeout_seconds,
+            end_at,
             message,
             show_responses,
         )
@@ -928,6 +969,7 @@ class PollingCog(commands.Cog):
             return
 
         poll_view.message = poll_message
+        poll_view.start_deadline()
         await interaction.followup.send(
             f"Poll created in {target_channel.mention}: {poll_message.jump_url}\n"
             f"Poll ID: `{poll_id}`",
