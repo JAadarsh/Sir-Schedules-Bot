@@ -16,6 +16,7 @@ backend/openrouterpy/test_openrouterrequests.py
 backend/supabase/test_supabase_requests.py
 backend/supabase/test_supabase_db5.py
 backend/supabase/test_supabase_db6.py
+backend/supabase/test_supabase_db7.py
 
 test_timezones.py
 .pytest_cache/
@@ -36,3 +37,4 @@ dist/
 
 # other personal gitignore files
 todo_local.txt
+export_supabase.txt

@@ -241,16 +241,24 @@ class PollView(discord.ui.View):
         self,
         bot: commands.Bot,
         poll_id: str,
-        timeout_seconds: float,
+        end_at: datetime.datetime,
         question: str,
+        show_responses: bool = False,
     ):
-        super().__init__(timeout=timeout_seconds)
+        super().__init__(timeout=None)
         self.bot = bot
         self.poll_id = poll_id
+        self.end_at = end_at.astimezone(datetime.timezone.utc)
         self.question = question
+        self.show_responses = show_responses
         self.votes: dict[int, bool] = {}
         self.message: discord.Message | None = None
         self._vote_lock = asyncio.Lock()
+        self._close_lock = asyncio.Lock()
+        self._deadline_task: asyncio.Task[None] | None = None
+        self._message_closed = False
+        self._notifications_sent = False
+        self._closed = False
 
         self.yes_button = discord.ui.Button(
             label="Yes (0)",
@@ -264,6 +272,20 @@ class PollView(discord.ui.View):
         self.no_button.callback = self.vote_no
         self.add_item(self.yes_button)
         self.add_item(self.no_button)
+
+    def start_deadline(self) -> None:
+        self._deadline_task = asyncio.create_task(self._close_at_deadline())
+
+    async def _close_at_deadline(self) -> None:
+        while not self._closed:
+            seconds_until_close = (
+                self.end_at - datetime.datetime.now(datetime.timezone.utc)
+            ).total_seconds()
+            if seconds_until_close > 0:
+                await asyncio.sleep(seconds_until_close)
+            await self.on_timeout()
+            if not self._closed:
+                await asyncio.sleep(60)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.bot:
@@ -279,14 +301,22 @@ class PollView(discord.ui.View):
 
     async def _record_vote(self, interaction: discord.Interaction, vote: bool) -> None:
         async with self._vote_lock:
+            if datetime.datetime.now(datetime.timezone.utc) >= self.end_at:
+                await interaction.response.send_message(
+                    "This poll is closed.",
+                    ephemeral=True,
+                )
+                return
+
             user_id = interaction.user.id
             previous_vote = self.votes.get(user_id)
             self.votes[user_id] = vote
 
             try:
-                await self.bot.db7.set_yes_user_ids(
+                await self.bot.db7.set_votes(
                     self.poll_id,
                     [voter_id for voter_id, voted_yes in self.votes.items() if voted_yes],
+                    [voter_id for voter_id, voted_yes in self.votes.items() if not voted_yes],
                 )
             except Exception:
                 if previous_vote is None:
@@ -302,34 +332,153 @@ class PollView(discord.ui.View):
 
             self.yes_button.label = f"Yes ({sum(self.votes.values())})"
             self.no_button.label = f"No ({len(self.votes) - sum(self.votes.values())})"
-            await interaction.response.edit_message(view=self)
+            if not self.show_responses:
+                await interaction.response.edit_message(view=self)
+                return
+
+            guild = interaction.guild
+            if guild is None:
+                await interaction.response.edit_message(view=self)
+                return
+
+            try:
+                yes_names, no_names = await _get_response_names(
+                    guild,
+                    [voter_id for voter_id, voted_yes in self.votes.items() if voted_yes],
+                    [voter_id for voter_id, voted_yes in self.votes.items() if not voted_yes],
+                )
+            except discord.HTTPException:
+                logger.exception("Could not load voter names for poll %s", self.poll_id)
+                await interaction.response.edit_message(view=self)
+                await interaction.followup.send(
+                    "Your vote was saved, but the response names could not be refreshed.",
+                    ephemeral=True,
+                )
+                return
+
+            await interaction.response.edit_message(
+                view=self,
+                embed=_build_responses_embed(self.question, yes_names, no_names),
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
 
     async def on_timeout(self) -> None:
-        for item in self.children:
-            if isinstance(item, discord.ui.Button):
-                item.disabled = True
+        async with self._close_lock:
+            if self._closed:
+                return
 
-        if self.message is not None:
+            if not self._message_closed:
+                async with self._vote_lock:
+                    for item in self.children:
+                        if isinstance(item, discord.ui.Button):
+                            item.disabled = True
+
+                    if self.message is None:
+                        return
+
+                    try:
+                        await self.message.edit(view=self)
+                    except discord.NotFound:
+                        logger.info("Poll message %s was deleted before its timeout", self.poll_id)
+                    except discord.HTTPException:
+                        logger.exception("Could not close poll %s", self.poll_id)
+                        return
+
+                    self._message_closed = True
+                    self.stop()
+
+            if not self._notifications_sent:
+                self._notifications_sent = True
+                for user_id, voted_yes in self.votes.items():
+                    if not voted_yes:
+                        continue
+
+                    try:
+                        user = await self.bot.fetch_user(user_id)
+                        await user.send(f"The poll you voted Yes on has closed: **{self.question}**")
+                    except discord.NotFound:
+                        logger.warning("Could not find yes voter %s for poll %s", user_id, self.poll_id)
+                    except discord.Forbidden:
+                        logger.info("Could not DM yes voter %s for poll %s", user_id, self.poll_id)
+                    except discord.HTTPException:
+                        logger.exception("Could not DM yes voter %s for poll %s", user_id, self.poll_id)
+
             try:
-                await self.message.edit(view=self)
-            except discord.NotFound:
-                logger.info("Poll message %s was deleted before its timeout", self.poll_id)
-            except discord.HTTPException:
-                logger.exception("Could not close poll %s", self.poll_id)
+                await self.bot.db7.delete_poll(self.poll_id)
+            except Exception:
+                logger.exception("Could not move closed poll %s out of DB7", self.poll_id)
+                return
 
-        for user_id, voted_yes in self.votes.items():
-            if not voted_yes:
-                continue
+            self._closed = True
 
+
+async def _get_response_names(
+    guild: discord.Guild,
+    yes_user_ids: list[int],
+    no_user_ids: list[int],
+) -> tuple[list[str], list[str]]:
+    async def get_display_name(user_id: int) -> str:
+        member = guild.get_member(user_id)
+        if member is None:
             try:
-                user = await self.bot.fetch_user(user_id)
-                await user.send(f"The poll you voted Yes on has closed: **{self.question}**")
+                member = await guild.fetch_member(user_id)
             except discord.NotFound:
-                logger.warning("Could not find yes voter %s for poll %s", user_id, self.poll_id)
-            except discord.Forbidden:
-                logger.info("Could not DM yes voter %s for poll %s", user_id, self.poll_id)
-            except discord.HTTPException:
-                logger.exception("Could not DM yes voter %s for poll %s", user_id, self.poll_id)
+                return "Former server member"
+
+        return discord.utils.escape_markdown(
+            discord.utils.escape_mentions(member.display_name)
+        )
+
+    semaphore = asyncio.Semaphore(5)
+
+    async def limited_display_name(user_id: int) -> str:
+        async with semaphore:
+            return await get_display_name(user_id)
+
+    yes_names, no_names = await asyncio.gather(
+        asyncio.gather(*(limited_display_name(user_id) for user_id in yes_user_ids)),
+        asyncio.gather(*(limited_display_name(user_id) for user_id in no_user_ids)),
+    )
+    return list(yes_names), list(no_names)
+
+
+def _format_response_names(names: list[str], limit: int = 1024) -> str:
+    if not names:
+        return "No responses yet."
+
+    lines: list[str] = []
+    for name in names:
+        line = f"- {name}"
+        next_text = "\n".join([*lines, line])
+        if len(next_text) > limit:
+            remaining = len(names) - len(lines)
+            suffix = f"\n...and {remaining} more."
+            if lines and len("\n".join([*lines, suffix])) <= limit:
+                lines.append(suffix)
+            else:
+                lines = [f"{len(names)} responses (names truncated)."]
+            break
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def _build_responses_embed(
+    question: str,
+    yes_names: list[str],
+    no_names: list[str],
+) -> discord.Embed:
+    embed = discord.Embed(title=question[:256], color=discord.Color.blurple())
+    embed.add_field(
+        name=f"Yes ({len(yes_names)})",
+        value=_format_response_names(yes_names),
+        inline=True,
+    )
+    embed.add_field(
+        name=f"No ({len(no_names)})",
+        value=_format_response_names(no_names),
+        inline=True,
+    )
+    return embed
 
 
 class PollingCog(commands.Cog):
@@ -352,10 +501,116 @@ class PollingCog(commands.Cog):
             "Choose a `ping_role` and describe the poll plus when voting should end "
             "in `prompt` (for example, “Ask whether we should host game night; close at 7:30 PM”). "
             "The AI turns that into a poll using your timezone.\n\n"
+            "**Poll responses — `/show_responses`**\n"
+            "Enter a poll ID to see its Yes and No voters by their server display names. "
+            "New polls show voter names automatically when enabled with `/toggle_responses`.\n\n"
             "**Ask the AI — `/say_something`**\n"
             "Enter a `prompt` to get a general AI-generated response; this does not create a poll.\n\n"
             "If you cannot use poll commands, ask a server admin to grant your role access "
             "with `/grant_command_role`.",
+            ephemeral=True,
+        )
+
+    @app_commands.command(name="toggle_responses", description="Toggle voter-name display for new polls")
+    @app_commands.guild_only()
+    async def toggle_responses(self, interaction: discord.Interaction) -> None:
+        if not await check_server_command_access(self.bot, interaction):
+            return
+
+        db7 = getattr(self.bot, "db7", None)
+        if db7 is None or db7.client is None:
+            await interaction.response.send_message(
+                "Poll response settings are unavailable because DB7 is not connected.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True)
+        try:
+            show_responses = await db7.toggle_response_default(interaction.guild_id)
+        except Exception:
+            logger.exception(
+                "Could not toggle voter-name display for guild %s",
+                interaction.guild_id,
+            )
+            await interaction.followup.send(
+                "The response display setting could not be changed. Please try again later.",
+                ephemeral=True,
+            )
+            return
+
+        setting = "enabled" if show_responses else "disabled"
+        await interaction.followup.send(
+            f"Voter-name display is now **{setting}** for polls created from now on. "
+            "Existing polls are unchanged.",
+            ephemeral=True,
+        )
+
+    @app_commands.command(name="show_responses", description="Show a poll's Yes and No voters")
+    @app_commands.guild_only()
+    @app_commands.describe(poll_id="Poll ID shown when the poll was created")
+    async def show_responses(
+        self,
+        interaction: discord.Interaction,
+        poll_id: str,
+    ) -> None:
+        if not await check_server_command_access(self.bot, interaction):
+            return
+
+        db7 = getattr(self.bot, "db7", None)
+        if db7 is None or db7.client is None:
+            await interaction.response.send_message(
+                "Poll responses are unavailable because DB7 is not connected.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.response.defer(ephemeral=True)
+        try:
+            responses = await db7.get_poll_responses(
+                poll_id.strip(),
+                interaction.guild_id,
+            )
+        except Exception:
+            logger.exception("Could not load responses for poll %s", poll_id)
+            await interaction.followup.send(
+                "Poll responses could not be loaded. Please try again later.",
+                ephemeral=True,
+            )
+            return
+
+        if responses is None:
+            await interaction.followup.send(
+                "That poll could not be found in this server, or its response data has expired.",
+                ephemeral=True,
+            )
+            return
+
+        guild = interaction.guild
+        if guild is None:
+            await interaction.followup.send(
+                "This command can only be used in a server.",
+                ephemeral=True,
+            )
+            return
+
+        try:
+            yes_names, no_names = await _get_response_names(
+                guild,
+                responses["yes_user_ids"],
+                responses["no_user_ids"],
+            )
+        except discord.HTTPException:
+            logger.exception("Could not resolve voter names for poll %s", poll_id)
+            await interaction.followup.send(
+                "The responses were loaded, but voter names could not be retrieved.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.followup.send(
+            embed=_build_responses_embed(responses["question"], yes_names, no_names),
+            allowed_mentions=discord.AllowedMentions.none(),
             ephemeral=True,
         )
 
@@ -642,9 +897,7 @@ class PollingCog(commands.Cog):
         message: str,
         closing_time: datetime.datetime,
     ) -> None:
-        timeout_seconds = (closing_time - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
         poll_id = uuid4().hex
-        poll_view = PollView(self.bot, poll_id, timeout_seconds, message)
         poll_content = (
             f"{role.mention} **{message}**\n"
             f"Voting closes {discord.utils.format_dt(closing_time, style='F')}. "
@@ -666,11 +919,18 @@ class PollingCog(commands.Cog):
 
         created_at = datetime.datetime.now(datetime.timezone.utc)
         try:
+            show_responses = await self.bot.db7.get_response_default(interaction.guild_id)
             await self.bot.db7.create_poll(
                 poll_id,
                 interaction.guild_id,
                 created_at,
                 closing_time,
+                message,
+                show_responses,
+            )
+            end_at = await self.bot.db7.get_poll_end_at(
+                poll_id,
+                interaction.guild_id,
             )
         except ValueError as error:
             await interaction.followup.send(str(error), ephemeral=True)
@@ -683,10 +943,20 @@ class PollingCog(commands.Cog):
             )
             return
 
+        poll_view = PollView(
+            self.bot,
+            poll_id,
+            end_at,
+            message,
+            show_responses,
+        )
+        initial_embed = _build_responses_embed(message, [], []) if show_responses else None
+
         try:
             poll_message = await target_channel.send(
                 content=poll_content,
                 view=poll_view,
+                embed=initial_embed,
                 allowed_mentions=discord.AllowedMentions(
                     everyone=False,
                     users=False,
@@ -710,8 +980,10 @@ class PollingCog(commands.Cog):
             return
 
         poll_view.message = poll_message
+        poll_view.start_deadline()
         await interaction.followup.send(
-            f"Poll created in {target_channel.mention}: {poll_message.jump_url}",
+            f"Poll created in {target_channel.mention}: {poll_message.jump_url}\n"
+            f"Poll ID: `{poll_id}`",
             ephemeral=True,
         )
 

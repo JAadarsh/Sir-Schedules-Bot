@@ -1,5 +1,5 @@
 """
-v0.4.2
+v0.4.3
 Copyright Aadarsh Joshi 2026
 All rights reserved.
 """
